@@ -1538,7 +1538,7 @@ async function engineAudit(url){
   try{
     const r=await fetch(ENGINE_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url}),signal:ctl.signal});
     const j=await r.json().catch(()=>null);
-    if(!r.ok||!j||j.error||!j.signals) throw new Error((j&&j.error)||('HTTP '+r.status));
+    if(!r.ok||!j||j.error||!j.signals){const up=j&&j.upstreamStatus;throw new Error(up&&up!==404?`the site refused automated reading (status ${up}, usually bot protection). AI crawlers may be refused the same way — check this with the site owner`:up===404?'the address does not exist (404)':((j&&j.error)||('HTTP '+r.status)));}
     return j;
   } finally {clearTimeout(t);}
 }
