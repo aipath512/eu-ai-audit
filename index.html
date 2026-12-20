@@ -1473,7 +1473,7 @@ async function runAudit(url){
   AUD={url,scores:{},signals:{},siteData:{},ts:new Date().toISOString()};
 
   // ── SINGLE CALL: real engine, live checks on the site ──
-  log('Running live checks on the site…','sl-info');
+  log('Running live checks: home page, up to 8 more pages, speed, Wikidata, web archive, press… (about 20–40 s)','sl-info');
   let E=null;
   try{ E=await engineAudit(url); log('✓ Live audit complete · '+(E.totalSignals||167)+' signals','sl-ok'); }
   catch(e){
@@ -1483,7 +1483,7 @@ async function runAudit(url){
     lz.insertAdjacentHTML('beforeend','<div style="text-align:center;margin-top:18px"><button class="cb on" onclick="resetAudit()">Try another address</button></div>');
     return;
   }
-  AUD.engine={version:E.engineVersion||E.version||'',label:E.scoreLabel||'',observationId:E.observationId||''};
+  AUD.engine={version:E.engineVersion||E.version||'',label:E.scoreLabel||'',observationId:E.observationId||'',pages:(E.sources&&E.sources.pagesChecked)||1};
   AUD.bots=(E.checklist&&E.checklist.bots)||{};
   const MAPST={pass:'pass',partial:'warn',fail:'fail',na:'na'};
   const SRC={AEO:E.signals.AEO||[],GEO:E.signals.GEO||[],AIO:E.signals.AIO||[],SEO:E.signals.SEO||[],AI_SIGNALS:(E.signals.AI_SIGNALS||[]).concat(E.signals.A2A||[])};
@@ -1500,7 +1500,7 @@ async function runAudit(url){
       const x=sigs[i];
       const status=MAPST[x.status]||'na';
       const score=(typeof x.score==='number')?Math.round(x.score):null;
-      AUD.signals[dim.k].push({id:x.id,n:x.n,c:x.c,w:x.w,score,status,why:x.method||''});
+      AUD.signals[dim.k].push({id:x.id,n:x.n,c:x.c,w:x.w,score,status,why:x.method||'',need:x.need||''});
       if(score!==null&&x.role!=='eligibilitate'){ws+=score*x.w;ww+=x.w;}
       gt++;
       if(x.c==='OFF-PAGE')offN++;else opN++;
@@ -1534,9 +1534,9 @@ async function runAudit(url){
 // ── REAL ENGINE: same audit engine as 3webobs.com (v3.7.x), any URL ──
 const ENGINE_URL='https://3webobs.com/audit';
 async function engineAudit(url){
-  const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),45000);
+  const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),150000);
   try{
-    const r=await fetch(ENGINE_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url,pagespeed:false}),signal:ctl.signal});
+    const r=await fetch(ENGINE_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url}),signal:ctl.signal});
     const j=await r.json().catch(()=>null);
     if(!r.ok||!j||j.error||!j.signals) throw new Error((j&&j.error)||('HTTP '+r.status));
     return j;
@@ -1556,7 +1556,10 @@ function fbSynth(d){
   const low=Object.entries(d.scores).sort((a,b)=>a[1]-b[1])[0];
   const nm={AEO:'Answer Engine Optimization',GEO:'Generative Engine Optimization',AIO:'AI Optimization',SEO:'Search Engine Optimization',AI_SIGNALS:'AI Signals'}[low[0]]||low[0];
   const lvl=s>=75?'is technically well prepared for Google and AI systems':s>=50?'is partially prepared: AI systems can read it, but important signals are missing':'is poorly prepared: AI systems find little they can read and verify';
-  return `${d.url} ${lvl}, with a technical readiness score of ${s}/100${lab}. The weakest area is ${nm} at ${low[1]}/100 — start the fixes there. This score measures what is on the site; it does not measure trust from outside sources (press, reviews, references), which is assessed separately.`;
+  const all=Object.values(d.signals||{}).flat();const cnt=k=>all.filter(x=>x.status==='na'&&x.need===k).length;
+  const meas=all.filter(x=>x.status!=='na').length;
+  const cov=`<br><span style="font-style:normal;font-size:.85em;opacity:.85">Coverage: <b>${meas} of ${all.length}</b> signals measured on ${d.engine&&d.engine.pages||1} pages · ${cnt('not_applicable')} not applicable to this site · ${cnt('owner_data')} need the owner's own data · ${cnt('paid_source')} need a paid data source · ${cnt('owner_consent')} need the owner's consent · ${cnt('retry')} public sources did not answer this time.</span>`;
+  return `${d.url} ${lvl}, with a technical readiness score of ${s}/100${lab}. The weakest area is ${nm} at ${low[1]}/100 — start the fixes there. This score measures what is on the site; it does not measure trust from outside sources (press, reviews, references), which is assessed separately.`+cov;
 }
 
 function render(d,synth,ap){
@@ -1753,7 +1756,7 @@ function render(d,synth,ap){
           <span class="acc-stat acc-stat-p">✓ ${pass} Pass</span>
           <span class="acc-stat acc-stat-w">⚠ ${warn} Warn</span>
           <span class="acc-stat acc-stat-f">✗ ${fail} Fail</span>
-          <span class="acc-stat" style="opacity:.7">· ${na} N/A</span>
+          <span class="acc-stat" style="opacity:.7">· ${sigs.filter(s=>s.need==='not_applicable').length} not applicable · ${na-sigs.filter(s=>s.need==='not_applicable').length} not measurable</span>
         </div>
         <div class="acc-ctrls">
           <button class="cb on" onclick="accFilt(event,'all','${sec.id}','${sec.dim}')">All</button>
@@ -2265,8 +2268,9 @@ function cards(sigs){
   return arr.map(s=>{
     const sc=s.score===null?'sm':s.score>=75?'sh':s.score>=45?'sm':'sl_';
     const bc=s.status==='pass'?'sb-p':s.status==='warn'?'sb-w':s.status==='na'?'sb-w':'sb-f';
-    const bl=s.status==='pass'?'Pass':s.status==='warn'?'Warn':s.status==='na'?'N/A':'Fail';
-    return`<div class="sc"><div class="sc-body"><div class="sc-name">${s.n}</div><div class="sc-meta">${s.c} · Weight ${s.w}/10 · ${s.id.toUpperCase()}</div>${s.why&&s.status!=='pass'?`<div class="sc-meta" style="opacity:.8">${String(s.why).replace(/\s*\[.*?(\]|$)/g,'').replace(/</g,'&lt;')}</div>`:''}</div><span class="sc-score ${sc}">${s.score===null?'—':s.score}</span><span class="sb ${bc}">${bl}</span></div>`;
+    const NA={not_applicable:'Not applicable',paid_source:'Needs data source',owner_data:'Owner data',owner_consent:'Owner consent',retry:'Retry'};
+    const bl=s.status==='pass'?'Pass':s.status==='warn'?'Warn':s.status==='na'?(NA[s.need]||'N/A'):'Fail';
+    return`<div class="sc"><div class="sc-body"><div class="sc-name">${s.n}</div><div class="sc-meta">${s.c} · Weight ${s.w}/10 · ${s.id.toUpperCase()}</div>${s.why&&(s.status!=='pass'||true)?`<div class="sc-meta" style="opacity:.8">${String(s.why).replace(/\s*\[.*?(\]|$)/g,'').replace(/</g,'&lt;')}</div>`:''}</div><span class="sc-score ${sc}">${s.score===null?'—':s.score}</span><span class="sb ${bc}">${bl}</span></div>`;
   }).join('');
 }
 function rerender(){
