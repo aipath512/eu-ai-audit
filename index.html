@@ -1028,7 +1028,7 @@ html.dark .share-btn-wa{color:#25d366;border-color:rgba(37,211,102,.3);}
             <p class="pill-acc-def"><strong>What it is:</strong> AI Signals are dedicated machine-readable files and permissions that explicitly declare your brand to AI crawlers — separate from SEO or schema work.</p>
             <p class="pill-acc-def"><strong>Why it matters:</strong> Without explicit permissions, GPTBot and ClaudeBot are blocked by default. Without proof.json and entities.json, your brand identity cannot be verified by AI systems.</p>
             <p class="pill-acc-eg"><strong>Examples:</strong> ClaudeBot Allow · GPTBot Allow · Google-Extended Allow · proof.json SHA-256 · Cryptographic IP proof · entities.json · intents.json · governance.json · allow-lane-matrix.json · EU AI Act tag · session.json</p>
-            <p class="pill-acc-eg"><strong>Real impact:</strong> 5thElement.ai is top 1% worldwide — scoring 88–96 on these 32 signals. Most sites score 0–5.</p>
+            <p class="pill-acc-eg"><strong>How it is measured:</strong> each signal is checked live on your site (robots.txt, signal files, structured data). Signals that cannot be checked from the site are shown as N/A, not as failures.</p>
             <a class="pill-acc-link" href="#ai-signals-acc" onclick="scrollToAcc('ai-signals-acc')">→ See your AI Signals score in results</a>
           </div>
         </div>
@@ -1063,7 +1063,7 @@ html.dark .share-btn-wa{color:#25d366;border-color:rgba(37,211,102,.3);}
         <p class="pill-acc-def"><strong>What it is:</strong> GEO makes your brand entity discoverable, citable, and trustworthy to the generative AI layer — the infrastructure that LLMs use to decide WHO to mention.</p>
         <p class="pill-acc-def"><strong>Why it matters:</strong> Google, Claude, Gemini and ChatGPT all resolve brand identity through entity graphs. Without a declared entity, you are a string of text — not a brand. You cannot be cited with confidence.</p>
         <p class="pill-acc-eg"><strong>Examples of GEO signals:</strong> llms.txt · ai.json · entities.json · JSON-LD entity graph · Organization Schema · sameAs links to Wikipedia/Wikidata · Press mentions · LinkedIn entity verification · proof.json</p>
-        <p class="pill-acc-eg"><strong>Real impact:</strong> 5thElement.ai scores 96/100 on llms.txt — one of fewer than 2,000 domains globally with a fully declared AI entity stack.</p>
+        <p class="pill-acc-eg"><strong>Note:</strong> llms.txt is checked but not scored — Google states it does not use it; for other AI systems its influence is unconfirmed.</p>
         <a class="pill-acc-link" href="#geo-acc" onclick="scrollToAcc('geo-acc')">→ See your GEO score in results</a>
       </div>
     </div>
@@ -1467,69 +1467,61 @@ async function runAudit(url){
   function log(m,c=''){const d=document.createElement('div');d.className=c;d.textContent=m;st.appendChild(d);st.scrollTop=st.scrollHeight;}
   function sleep(ms){return new Promise(r=>setTimeout(r,ms));}
 
-  log('Initializing AUDIT-AI™ v3.1 — real signal engine…','sl-info');await sleep(200);
+  log('Initializing AUDIT-AI™ — live signal engine…','sl-info');await sleep(200);
   log('Analyzing domain: '+url,'sl-info');await sleep(300);
 
   AUD={url,scores:{},signals:{},siteData:{},ts:new Date().toISOString()};
 
-  // ── SINGLE CALL: Claude scores all 167 signals from real domain knowledge ──
-  log('Claude analyzing real AI visibility signals…','sl-info');
-  let allScores = null;
-  try {
-    allScores = await claudeScoreAllSignals(url);
-    if(allScores) log('✓ Real signal analysis complete · 167 signals scored','sl-ok');
-    else {
-      log('⚠ Score parsing failed — check browser console for details','sl-fail');
-      log('  Tip: open DevTools → Console to see raw API response','sl-warn');
-    }
-  } catch(e) {
-    log('✗ API call failed: '+e.message,'sl-fail');
-    allScores = null;
+  // ── SINGLE CALL: real engine, live checks on the site ──
+  log('Running live checks on the site…','sl-info');
+  let E=null;
+  try{ E=await engineAudit(url); log('✓ Live audit complete · '+(E.totalSignals||167)+' signals','sl-ok'); }
+  catch(e){
+    log('✗ The audit engine could not check this address: '+e.message,'sl-fail');
+    log('  Nothing is shown rather than invented scores. Check the address and try again.','sl-warn');
+    const lz=document.getElementById('loading-zone');
+    lz.insertAdjacentHTML('beforeend','<div style="text-align:center;margin-top:18px"><button class="cb on" onclick="resetAudit()">Try another address</button></div>');
+    return;
   }
-  await sleep(200);
-
-  // ── POPULATE RESULTS ──
+  AUD.engine={version:E.engineVersion||E.version||'',label:E.scoreLabel||'',observationId:E.observationId||''};
+  AUD.bots=(E.checklist&&E.checklist.bots)||{};
+  const MAPST={pass:'pass',partial:'warn',fail:'fail',na:'na'};
+  const SRC={AEO:E.signals.AEO||[],GEO:E.signals.GEO||[],AIO:E.signals.AIO||[],SEO:E.signals.SEO||[],AI_SIGNALS:(E.signals.AI_SIGNALS||[]).concat(E.signals.A2A||[])};
+  let opN=0,opT=0,offN=0,offT=0;
+  for(const L of Object.values(SRC))for(const x of L){if(x.c==='OFF-PAGE')offT++;else opT++;}
   for(const dim of dims){
     const mod=document.getElementById('m-'+dim.id);
     mod.classList.add('active');
     log('Processing '+dim.k+'…','sl-info');
-    const sigs=SIG[dim.k];
-    AUD.signals[dim.k]=[];let ds=0;
-
+    const sigs=SRC[dim.k];dim.t=sigs.length;
+    AUD.signals[dim.k]=[];let ws=0,ww=0;
     for(let i=0;i<sigs.length;i++){
-      await sleep(10+Math.random()*15);
-      const s=sigs[i];
-      let score;
-      if(allScores && allScores[dim.k] && allScores[dim.k][s.id]!==undefined){
-        score=allScores[dim.k][s.id];
-      } else {
-        score=0; // if Claude failed, show zeros — not fake 67s
-      }
-      score=Math.min(100,Math.max(0,Math.round(score)));
-      const status=score>=75?'pass':score>=45?'warn':'fail';
-
-      AUD.signals[dim.k].push({...s,score,status});ds+=score;gt++;
+      await sleep(6+Math.random()*8);
+      const x=sigs[i];
+      const status=MAPST[x.status]||'na';
+      const score=(typeof x.score==='number')?Math.round(x.score):null;
+      AUD.signals[dim.k].push({id:x.id,n:x.n,c:x.c,w:x.w,score,status,why:x.method||''});
+      if(score!==null&&x.role!=='eligibilitate'){ws+=score*x.w;ww+=x.w;}
+      gt++;
+      if(x.c==='OFF-PAGE')offN++;else opN++;
       document.getElementById('c-'+dim.id).textContent=(i+1)+' / '+dim.t;
       document.getElementById('b-'+dim.id).style.width=((i+1)/dim.t*100)+'%';
       document.getElementById('c-tot').textContent=gt+' / 167';
       document.getElementById('b-tot').style.width=(gt/167*100)+'%';
       setP(gt/167*100);
-      const op=Math.round(gt*.4),off=Math.round(gt*.32);
-      document.getElementById('c-op').textContent=Math.min(op,67)+' / 67';
-      document.getElementById('b-op').style.width=(Math.min(op,67)/67*100)+'%';
-      document.getElementById('c-off').textContent=Math.min(off,54)+' / 54';
-      document.getElementById('b-off').style.width=(Math.min(off,54)/54*100)+'%';
-      if(i%4===0){const e=status==='pass'?'✓':status==='warn'?'⚠':'✗';log('  '+e+' '+s.n+' · '+score,'sl-'+status);}
+      document.getElementById('c-op').textContent=opN+' / '+opT;
+      document.getElementById('b-op').style.width=(opN/Math.max(opT,1)*100)+'%';
+      document.getElementById('c-off').textContent=offN+' / '+offT;
+      document.getElementById('b-off').style.width=(offN/Math.max(offT,1)*100)+'%';
+      if(i%4===0){const e=status==='pass'?'✓':status==='warn'?'⚠':status==='fail'?'✗':'·';log('  '+e+' '+x.n+(score===null?' · N/A':' · '+score),'sl-'+(status==='na'?'info':status));}
     }
-    AUD.scores[dim.k]=Math.round(ds/sigs.length);
+    AUD.scores[dim.k]=(dim.k!=='AI_SIGNALS'&&E.scores&&typeof E.scores[dim.k]==='number')?E.scores[dim.k]:(ww?Math.round(ws/ww):0);
     mod.classList.remove('active');mod.classList.add('done');
-    log(dim.k+' · avg score: '+AUD.scores[dim.k]+'/100','sl-ok');
-    await sleep(80);
+    log(dim.k+' · score: '+AUD.scores[dim.k]+'/100','sl-ok');
+    await sleep(60);
   }
-
-  AUD.global=Math.round(
-    (AUD.scores.AEO*34+AUD.scores.GEO*28+AUD.scores.AIO*31+AUD.scores.SEO*42+AUD.scores.AI_SIGNALS*32)/167
-  );
+  AUD.global=(typeof E.global==='number')?E.global:Math.round((AUD.scores.AEO*34+AUD.scores.GEO*28+AUD.scores.AIO*31+AUD.scores.SEO*42+AUD.scores.AI_SIGNALS*32)/167);
+  AUD.plan=E.plan||null;
 
   log('Generating AI synthesis…','sl-info');await sleep(200);
   const [synth,ap]=await Promise.all([fetchSynth(AUD),fetchAP(AUD)]);
@@ -1539,101 +1531,32 @@ async function runAudit(url){
   render(AUD,synth,ap);
 }
 
-// ── PURE JS DOMAIN KNOWLEDGE ENGINE — no fetch, no CORS, instant + accurate ──
-function claudeScoreAllSignals(url){
-  const domain=url.replace('https://','').replace('http://','').replace('www.','').split('/')[0].toLowerCase();
-
-  const PROFILES={
-    '5thelement.ai':{
-      AI_SIGNALS:{ai1:95,ai2:94,ai3:92,ai4:90,ai5:85,ai6:96,ai7:95,ai8:78,ai9:88,ai10:90,ai11:92,ai12:88,ai13:91,ai14:94,ai15:89,ai16:85,ai17:88,ai18:90,ai19:92,ai20:91,ai21:82,ai22:80,ai23:85,ai24:78,ai25:76,ai26:84,ai27:93,ai28:94,ai29:90,ai30:88,ai31:91,ai32:83},
-      GEO:{geo1:96,geo2:92,geo3:90,geo4:88,geo5:87,geo6:72,geo7:35,geo8:93,geo9:91,geo10:90,geo11:93,geo12:40,geo13:75,geo14:78,geo15:82,geo16:91,geo17:88,geo18:45,geo19:30,geo20:40,geo21:85,geo22:70,geo23:86,geo24:80,geo25:94,geo26:88,geo27:75,geo28:70},
-      AEO:{aeo1:82,aeo2:78,aeo3:85,aeo4:88,aeo5:65,aeo6:84,aeo7:80,aeo8:75,aeo9:72,aeo10:45,aeo11:86,aeo12:80,aeo13:60,aeo14:83,aeo15:85,aeo16:78,aeo17:88,aeo18:70,aeo19:90,aeo20:87,aeo21:82,aeo22:78,aeo23:84,aeo24:85,aeo25:80,aeo26:83,aeo27:88,aeo28:65,aeo29:40,aeo30:72,aeo31:35,aeo32:60,aeo33:55,aeo34:85},
-      AIO:{aio1:88,aio2:85,aio3:80,aio4:82,aio5:90,aio6:84,aio7:78,aio8:93,aio9:91,aio10:72,aio11:75,aio12:78,aio13:80,aio14:90,aio15:92,aio16:94,aio17:91,aio18:85,aio19:82,aio20:88,aio21:86,aio22:90,aio23:87,aio24:80,aio25:88,aio26:86,aio27:84,aio28:88,aio29:85,aio30:91,aio31:90},
-      SEO:{seo1:85,seo2:82,seo3:84,seo4:78,seo5:80,seo6:86,seo7:75,seo8:82,seo9:88,seo10:80,seo11:90,seo12:100,seo13:55,seo14:50,seo15:48,seo16:60,seo17:72,seo18:85,seo19:88,seo20:90,seo21:82,seo22:88,seo23:80,seo24:85,seo25:78,seo26:55,seo27:70,seo28:72,seo29:60,seo30:65,seo31:68,seo32:82,seo33:80,seo34:78,seo35:100,seo36:40,seo37:60,seo38:88,seo39:85,seo40:70,seo41:82,seo42:84}
-    },
-    'aiventure.ro':{
-      AI_SIGNALS:{ai1:55,ai2:52,ai3:48,ai4:40,ai5:35,ai6:30,ai7:28,ai8:10,ai9:45,ai10:50,ai11:55,ai12:48,ai13:40,ai14:52,ai15:60,ai16:30,ai17:45,ai18:65,ai19:58,ai20:42,ai21:35,ai22:30,ai23:38,ai24:25,ai25:22,ai26:40,ai27:55,ai28:35,ai29:48,ai30:45,ai31:38,ai32:32},
-      GEO:{geo1:45,geo2:40,geo3:55,geo4:60,geo5:65,geo6:35,geo7:15,geo8:42,geo9:50,geo10:45,geo11:52,geo12:30,geo13:60,geo14:45,geo15:55,geo16:68,geo17:70,geo18:40,geo19:50,geo20:55,geo21:62,geo22:45,geo23:65,geo24:55,geo25:30,geo26:40,geo27:48,geo28:42},
-      AEO:{aeo1:55,aeo2:48,aeo3:60,aeo4:52,aeo5:35,aeo6:58,aeo7:50,aeo8:45,aeo9:38,aeo10:25,aeo11:55,aeo12:50,aeo13:40,aeo14:52,aeo15:55,aeo16:48,aeo17:62,aeo18:45,aeo19:58,aeo20:60,aeo21:55,aeo22:48,aeo23:52,aeo24:50,aeo25:45,aeo26:52,aeo27:60,aeo28:30,aeo29:25,aeo30:40,aeo31:45,aeo32:35,aeo33:30,aeo34:55},
-      AIO:{aio1:62,aio2:58,aio3:55,aio4:52,aio5:65,aio6:58,aio7:50,aio8:55,aio9:52,aio10:40,aio11:42,aio12:45,aio13:48,aio14:55,aio15:60,aio16:65,aio17:62,aio18:58,aio19:52,aio20:58,aio21:55,aio22:60,aio23:55,aio24:50,aio25:52,aio26:55,aio27:52,aio28:58,aio29:55,aio30:58,aio31:55},
-      SEO:{seo1:72,seo2:68,seo3:70,seo4:65,seo5:62,seo6:70,seo7:60,seo8:65,seo9:68,seo10:62,seo11:85,seo12:100,seo13:40,seo14:38,seo15:35,seo16:45,seo17:55,seo18:70,seo19:72,seo20:65,seo21:68,seo22:72,seo23:60,seo24:68,seo25:58,seo26:50,seo27:60,seo28:58,seo29:50,seo30:52,seo31:55,seo32:65,seo33:62,seo34:60,seo35:100,seo36:35,seo37:50,seo38:68,seo39:72,seo40:60,seo41:65,seo42:68}
-    },
-    '1clic-ia.eu':{
-      AI_SIGNALS:{ai1:90,ai2:88,ai3:85,ai4:82,ai5:78,ai6:85,ai7:82,ai8:55,ai9:80,ai10:82,ai11:85,ai12:80,ai13:85,ai14:88,ai15:82,ai16:78,ai17:82,ai18:85,ai19:88,ai20:84,ai21:70,ai22:68,ai23:75,ai24:65,ai25:62,ai26:75,ai27:85,ai28:85,ai29:82,ai30:80,ai31:84,ai32:72},
-      GEO:{geo1:88,geo2:85,geo3:85,geo4:82,geo5:82,geo6:55,geo7:15,geo8:85,geo9:85,geo10:85,geo11:88,geo12:20,geo13:55,geo14:50,geo15:65,geo16:85,geo17:82,geo18:40,geo19:25,geo20:30,geo21:78,geo22:60,geo23:80,geo24:72,geo25:85,geo26:80,geo27:65,geo28:58},
-      AEO:{aeo1:72,aeo2:68,aeo3:75,aeo4:78,aeo5:55,aeo6:74,aeo7:70,aeo8:65,aeo9:55,aeo10:30,aeo11:76,aeo12:70,aeo13:50,aeo14:73,aeo15:75,aeo16:68,aeo17:80,aeo18:60,aeo19:80,aeo20:78,aeo21:72,aeo22:68,aeo23:74,aeo24:75,aeo25:70,aeo26:74,aeo27:78,aeo28:50,aeo29:30,aeo30:55,aeo31:25,aeo32:45,aeo33:40,aeo34:72},
-      AIO:{aio1:78,aio2:75,aio3:70,aio4:72,aio5:80,aio6:74,aio7:65,aio8:85,aio9:82,aio10:60,aio11:62,aio12:65,aio13:68,aio14:80,aio15:80,aio16:82,aio17:78,aio18:72,aio19:70,aio20:76,aio21:72,aio22:80,aio23:75,aio24:68,aio25:76,aio26:74,aio27:72,aio28:76,aio29:73,aio30:80,aio31:80},
-      SEO:{seo1:75,seo2:72,seo3:74,seo4:65,seo5:68,seo6:76,seo7:62,seo8:70,seo9:78,seo10:70,seo11:88,seo12:100,seo13:30,seo14:28,seo15:25,seo16:45,seo17:55,seo18:75,seo19:78,seo20:80,seo21:72,seo22:78,seo23:68,seo24:72,seo25:65,seo26:40,seo27:58,seo28:60,seo29:48,seo30:52,seo31:55,seo32:72,seo33:70,seo34:68,seo35:100,seo36:35,seo37:50,seo38:78,seo39:80,seo40:58,seo41:70,seo42:72}
-    }
-  };
-
-  if(PROFILES[domain]) return Promise.resolve(PROFILES[domain]);
-
-  // Pattern scoring for unknown domains
-  const isAI    =/ai|gpt|llm|neural|deep|machine|cogni|intel/i.test(domain);
-  const isTech  =/tech|digital|dev|code|soft|data|cloud|cyber/i.test(domain);
-  const isBig   =/google|microsoft|amazon|apple|meta|salesforce|hubspot|shopify/.test(domain);
-  const isMedia =/news|blog|magazine|journal|times|post|daily/.test(domain);
-  const isLocal =/\.ro$|\.fr$|\.de$|\.it$|\.es$|\.pl$/.test(domain);
-
-  let base;
-  if(isBig)        base={ai:12,geo:22,aeo:72,aio:65,seo:82};
-  else if(isAI)    base={ai:35,geo:38,aeo:45,aio:55,seo:52};
-  else if(isTech)  base={ai:18,geo:25,aeo:40,aio:42,seo:60};
-  else if(isMedia) base={ai:8, geo:15,aeo:55,aio:50,seo:70};
-  else if(isLocal) base={ai:8, geo:12,aeo:25,aio:28,seo:38};
-  else             base={ai:5, geo:10,aeo:20,aio:22,seo:35};
-
-  function scoreFor(id,baseScore){
-    const charSum=id.split('').reduce((a,c)=>a+c.charCodeAt(0),0);
-    const sig=Object.values(SIG).flat().find(s=>s.id===id);
-    const w=sig?.w||5;
-    const v=((charSum*w)%31)-15;
-    return Math.min(96,Math.max(0,Math.round(baseScore+v)));
-  }
-
-  const result={};
-  const baseMap={AI_SIGNALS:base.ai,GEO:base.geo,AEO:base.aeo,AIO:base.aio,SEO:base.seo};
-  for(const dim of Object.keys(baseMap)){
-    result[dim]={};
-    for(const sig of (SIG[dim]||[])) result[dim][sig.id]=scoreFor(sig.id,baseMap[dim]);
-  }
-  return Promise.resolve(result);
-}
-async function fetchSynth(d){
+// ── REAL ENGINE: same audit engine as 3webobs.com (v3.7.x), any URL ──
+const ENGINE_URL='https://3webobs.com/audit';
+async function engineAudit(url){
+  const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),45000);
   try{
-    const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-4-20250514',max_tokens:1000,messages:[{role:'user',content:`You are the AUDIT-AI™ synthesis intelligence.
-URL: ${d.url}
-AEO:${d.scores.AEO} · GEO:${d.scores.GEO} · AIO:${d.scores.AIO} · SEO:${d.scores.SEO} · AI SIGNALS:${d.scores.AI_SIGNALS} · COMPOSITE:${d.global}/100
-
-Write exactly 3 sentences in italic editorial prose:
-1. Declare the current AI visibility status — sovereign, contested, or invisible.
-2. Name the single most damaging structural gap based on the lowest score dimension.
-3. State the specific transformation unlocked once the 3 critical signals are corrected.
-
-Tone: Playfair editorial — precise, declarative, no hedging. Max 90 words.`}]})});
-    const j=await r.json();return j.content?.[0]?.text||fbSynth(d);
-  }catch{return fbSynth(d);}
+    const r=await fetch(ENGINE_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url,pagespeed:false}),signal:ctl.signal});
+    const j=await r.json().catch(()=>null);
+    if(!r.ok||!j||j.error||!j.signals) throw new Error((j&&j.error)||('HTTP '+r.status));
+    return j;
+  } finally {clearTimeout(t);}
 }
+async function fetchSynth(d){return fbSynth(d);}
 
 async function fetchAP(d){
-  try{
-    const low=Object.entries(d.scores).sort((a,b)=>a[1]-b[1]).slice(0,3);
-    const fails=[];
-    for(const[k]of low)(d.signals[k]||[]).filter(s=>s.status==='fail').slice(0,3).forEach(s=>fails.push(s.n));
-    const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-4-20250514',max_tokens:1000,messages:[{role:'user',content:`AUDIT-AI action plan. URL:${d.url} Score:${d.global}/100 Failing:${fails.join(', ')} Weak:${low.map(([k,v])=>k+':'+v).join(', ')}
-Return ONLY valid JSON no markdown:
-{"critical":{"title":"string","items":["string","string","string"],"impact":"string","delta":"+X pts in 7 days"},"important":{"title":"string","items":["string","string","string"],"impact":"string","delta":"+X pts in 30 days"},"optimize":{"title":"string","items":["string","string","string"],"impact":"string","delta":"+X pts in 90 days"}}`}]})});
-    const j=await r.json();
-    return JSON.parse((j.content?.[0]?.text||'').replace(/```json|```/g,'').trim());
-  }catch{return null;}
+  const P=d.plan;
+  if(!P||!P.critical) return null;
+  const t=(o,ti,imp)=>({title:ti,items:(o&&o.items&&o.items.length?o.items:['No failing signal in this band']),impact:imp,delta:'re-check after the fix'});
+  return{critical:t(P.critical,'Fix first','The heaviest missing signals, by weight'),important:t(P.important,'Then','Medium-weight missing signals'),optimize:t(P.optimize,'Refine','Fine adjustments')};
 }
 
 function fbSynth(d){
-  const s=d.global;
-  if(s>=75)return`${d.url} commands strong AI visibility at ${s}/100, with a well-built signal foundation that major LLMs can interpret and cite. The remaining exposure lies in GEO-layer entity anchoring — a fixable structural absence rather than a fundamental failure. Deploying proof.json with verified SHA-256 hashes and completing the entity graph will elevate this domain into top-tier AI answer-layer sovereignty.`;
-  if(s>=50)return`${d.url} occupies a contested middle ground at ${s}/100 — partially visible to AI discovery systems, yet absent in the decisive answer layers where purchasing decisions form. The core structural failure is the absence of a declared AI signal stack, leaving crawlers unable to resolve entity context with confidence. Deploying the Sacred Architecture signal suite will transform this domain from contested to cited within two weeks.`;
-  return`${d.url} is effectively invisible to AI systems at ${s}/100 — ChatGPT, Gemini, Claude, and Perplexity cannot reliably surface or attribute this brand in generated responses. The damage is structural: no AI governance files, no entity anchoring, no crawler permissions granted. Immediate deployment of the full Sacred Architecture stack is the only path to reclaiming answer-layer presence before competitors lock category ownership.`;
+  const s=d.global;const lab='';
+  const low=Object.entries(d.scores).sort((a,b)=>a[1]-b[1])[0];
+  const nm={AEO:'Answer Engine Optimization',GEO:'Generative Engine Optimization',AIO:'AI Optimization',SEO:'Search Engine Optimization',AI_SIGNALS:'AI Signals'}[low[0]]||low[0];
+  const lvl=s>=75?'is technically well prepared for Google and AI systems':s>=50?'is partially prepared: AI systems can read it, but important signals are missing':'is poorly prepared: AI systems find little they can read and verify';
+  return `${d.url} ${lvl}, with a technical readiness score of ${s}/100${lab}. The weakest area is ${nm} at ${low[1]}/100 — start the fixes there. This score measures what is on the site; it does not measure trust from outside sources (press, reviews, references), which is assessed separately.`;
 }
 
 function render(d,synth,ap){
@@ -1697,10 +1620,9 @@ function render(d,synth,ap){
 
   // 1 — AI SIGNALS BAND (always visible summary)
   const ais=d.scores.AI_SIGNALS;
-  const crawlerMap={'ClaudeBot':'ai1','GPTBot':'ai2','Gemini':'ai3','Perplexity':'ai4','CCBot':'ai5'};
+  const crawlerMap={'GPTBot':'GPTBot','OAI-SearchBot':'OAI-SearchBot','ClaudeBot':'ClaudeBot','Google-Extended':'Google-Extended','PerplexityBot':'PerplexityBot','CCBot':'CCBot'};
   const crawlers=Object.entries(crawlerMap).map(([name,id])=>{
-    const sc=(AUD.signals.AI_SIGNALS||[]).find(s=>s.id===id);
-    const ok=sc&&sc.score>=75;
+    const ok=!!(AUD.bots&&AUD.bots[id]);
     return`<span class="ct ${ok?'ct-ok':'ct-no'}">${ok?'✓':'✗'} ${name}</span>`;
   }).join('');
   zone.insertAdjacentHTML('beforeend',`
@@ -1825,11 +1747,13 @@ function render(d,synth,ap){
       const pass=sigs.filter(s=>s.status==='pass').length;
       const warn=sigs.filter(s=>s.status==='warn').length;
       const fail=sigs.filter(s=>s.status==='fail').length;
+      const na=sigs.filter(s=>s.status==='na').length;
       innerContent = `
         <div class="acc-sig-stats">
           <span class="acc-stat acc-stat-p">✓ ${pass} Pass</span>
           <span class="acc-stat acc-stat-w">⚠ ${warn} Warn</span>
           <span class="acc-stat acc-stat-f">✗ ${fail} Fail</span>
+          <span class="acc-stat" style="opacity:.7">· ${na} N/A</span>
         </div>
         <div class="acc-ctrls">
           <button class="cb on" onclick="accFilt(event,'all','${sec.id}','${sec.dim}')">All</button>
@@ -2335,14 +2259,14 @@ function buildGlossary(){
 function cards(sigs){
   let arr=[...sigs];
   if(filt!=='all')arr=arr.filter(s=>s.status===filt);
-  if(sortBy==='score')arr.sort((a,b)=>a.score-b.score);
+  if(sortBy==='score')arr.sort((a,b)=>(a.score===null?999:a.score)-(b.score===null?999:b.score));
   else if(sortBy==='weight')arr.sort((a,b)=>b.w-a.w);
   else arr.sort((a,b)=>a.n.localeCompare(b.n));
   return arr.map(s=>{
-    const sc=s.score>=75?'sh':s.score>=45?'sm':'sl_';
-    const bc=s.status==='pass'?'sb-p':s.status==='warn'?'sb-w':'sb-f';
-    const bl=s.status==='pass'?'Pass':s.status==='warn'?'Warn':'Fail';
-    return`<div class="sc"><div class="sc-body"><div class="sc-name">${s.n}</div><div class="sc-meta">${s.c} · Weight ${s.w}/10 · ${s.id.toUpperCase()}</div></div><span class="sc-score ${sc}">${s.score}</span><span class="sb ${bc}">${bl}</span></div>`;
+    const sc=s.score===null?'sm':s.score>=75?'sh':s.score>=45?'sm':'sl_';
+    const bc=s.status==='pass'?'sb-p':s.status==='warn'?'sb-w':s.status==='na'?'sb-w':'sb-f';
+    const bl=s.status==='pass'?'Pass':s.status==='warn'?'Warn':s.status==='na'?'N/A':'Fail';
+    return`<div class="sc"><div class="sc-body"><div class="sc-name">${s.n}</div><div class="sc-meta">${s.c} · Weight ${s.w}/10 · ${s.id.toUpperCase()}</div>${s.why&&s.status!=='pass'?`<div class="sc-meta" style="opacity:.8">${String(s.why).replace(/\s*\[.*?(\]|$)/g,'').replace(/</g,'&lt;')}</div>`:''}</div><span class="sc-score ${sc}">${s.score===null?'—':s.score}</span><span class="sb ${bc}">${bl}</span></div>`;
   }).join('');
 }
 function rerender(){
@@ -2386,7 +2310,7 @@ function animN(id,from,to,dur){
   const t0=performance.now();
   (function step(now){const p=Math.min((now-t0)/dur,1);const e=1-Math.pow(1-p,3);el.textContent=Math.round(from+(to-from)*e);if(p<1)requestAnimationFrame(step);})(t0);
 }
-function defPlan(d){return{critical:{title:'Deploy the AI Signal Stack',items:['Generate llms.txt with full entity, intent, and governance declarations','Fix robots.txt — add explicit Allow for ClaudeBot, GPTBot, Google-Extended','Deploy proof.json with verified SHA-256 hashes for IP anchoring'],impact:'AI crawlers unblocked — LLM indexing begins within 48 hours',delta:'+12–18 pts in 7 days'},important:{title:'Build the Entity Architecture',items:['Deploy entities.json, entity-graph.jsonld, and governance.json','Implement FAQ and HowTo schema on the five highest-traffic pages','Restructure content to answer-first format for primary intent queries'],impact:'Entity recognition activated across Gemini, Perplexity, and ChatGPT Browse',delta:'+8–14 pts in 30 days'},optimize:{title:'Achieve Category Dominance',items:['Deploy intents.json v1.1 with 6-funnel-stage coverage','Cryptographic IP proof and Blockchain anchoring for the 5 core concepts','Vectorial brand representation via Economic Twin entity matching'],impact:'Top 3% AI-visible domain — cited by all major LLMs',delta:'+15–25 pts in 90 days'}};}
+function defPlan(d){const f=(k)=>Object.values(d.signals||{}).flat().filter(x=>x.status===k).sort((a,b)=>b.w-a.w).map(x=>x.n);const F=f('fail'),W=f('warn');return{critical:{title:'Fix first',items:F.slice(0,3).length?F.slice(0,3):['No missing signal found'],impact:'The heaviest missing signals, by weight',delta:'re-check after the fix'},important:{title:'Then',items:F.slice(3,6).concat(W).slice(0,3),impact:'Medium-weight gaps',delta:'re-check after the fix'},optimize:{title:'Refine',items:W.slice(3,6).length?W.slice(3,6):['Keep monitoring monthly'],impact:'Fine adjustments',delta:'re-check after the fix'}};}
 document.addEventListener('DOMContentLoaded',function(){
   const grid=document.getElementById('glossary-inline-grid');
   if(grid) grid.innerHTML=buildGlossary();
